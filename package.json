@@ -1,0 +1,2 @@
+{"name":"palm-beach-fl-site","version":"1.1.0","type":"module","engines":{"node":">=20"},
+"dependencies":{"cookie-parser":"^1.4.6","express":"^4.19.2","helmet":"^7.1.0"}}
