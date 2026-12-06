@@ -3,8 +3,9 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const api = async (p, o = {}) => { const r = await fetch('/api' + p, { headers: { 'content-type': 'application/json' }, ...o, body: o.body && JSON.stringify(o.body) });
   const j = await r.json().catch(() => ({})); if (!r.ok) { if (j.error === 'Server not configured') { const h = await fetch('/api/health').then(x => x.json()).catch(() => ({})); throw new Error('Setup incomplete. Missing in Vercel: ' + ((h.ticketsMissing || []).join(', ') || 'unknown') + '. Add them, then redeploy.'); } throw new Error(j.error || `Request failed (${r.status})`); } return j; };
 let C, ME, timer;
-const NAV = ['home', 'about', 'departments', 'media', 'news', 'community', 'staff', 'support', 'legal'];
-const label = { home: 'Home', about: 'About', departments: 'Departments', media: 'Media', news: 'News & updates', community: 'Community', staff: 'Staff', support: 'Support', legal: 'Legal' };
+const GROUPS = [['Palm Beach', ['home', 'about', 'departments', 'media']], ['Studio', ['news', 'careers', 'staff']], ['Community', ['community']], ['Help & safety', ['support', 'legal']]];
+const NAV = GROUPS.flatMap(g => g[1]);
+const label = { home: 'Home', about: 'About', departments: 'Departments', media: 'Media', news: 'News & updates', community: 'Community', staff: 'Staff', careers: 'Careers', support: 'Support', legal: 'Legal' };
 
 // ----- tropical scene: layered SVG + CSS (transform/opacity only), no ASCII -----
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -43,7 +44,7 @@ const LEGAL = {
 };
 
 const pages = {
-  home: () => `<section class="hero"><div class="stage"><div class="art" aria-hidden="true"><div class="orbwrap"><div class="orb"></div></div><img class="mark" src="/img/logo.png" alt=""><div class="deck"><figure class="shot2"><img src="/img/g1.png" alt=""><figcaption>Highway Patrol</figcaption></figure><figure class="shot2"><img src="/img/g2.png" alt=""><figcaption>State Trooper</figcaption></figure><figure class="shot2"><img src="/img/g3.png" alt=""><figcaption>West Palm Beach PD</figcaption></figure></div><svg class="leaf" viewBox="0 0 120 120"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2d7a"/><stop offset="1" stop-color="#ffb84d"/></linearGradient></defs><path d="M10 100C20 40 70 8 112 12C96 40 70 86 10 100Z" fill="url(#lg)"/><path d="M10 100C46 66 78 40 112 12" stroke="#0b0710aa" stroke-width="3" fill="none"/></svg></div><div class="copy"><small>Summit Interactive presents</small><h1>Live the Florida roleplay life</h1><p>Patrol the highway, answer the call, or just cruise South Florida. Palm Beach, FL is a community-driven roleplay game on Roblox.</p><div class="row"><a class="btn pri" href="${esc(C.community.roblox)}" rel="noopener">Play on Roblox</a><a class="btn" href="#about">About the game</a></div></div></div></section>
+  home: () => `<section class="hero"><div class="stage"><div class="art" aria-hidden="true"><div class="world"><div class="sunwrap"><div class="sun"></div></div><div class="ground"><div class="grid3d"></div></div>${palm('pl')}${palm('pr')}<i class="beam red"></i><i class="beam blue"></i></div><img class="mark" src="/img/logo.png" alt=""></div><div class="copy"><small>Summit Interactive presents</small><h1>Live the Florida roleplay life</h1><p>Patrol the highway, answer the call, or just cruise South Florida. Palm Beach, FL is a community-driven roleplay game on Roblox.</p><div class="row"><a class="btn pri" href="${esc(C.community.roblox)}" rel="noopener">Play on Roblox</a><a class="btn" href="#about">About the game</a></div></div></div></section>
 <div class="wrap"><div class="page-h"><h1>Departments</h1></div><div class="grid">${C.departments.slice(0, 4).map(dep).join('')}</div></div>
 <div class="wrap"><div class="page-h"><h1>Latest</h1></div><div class="stack">${C.announcements.slice(0, 2).map(ann).join('')}</div></div>`,
   about: () => head('About', 'A game by Summit Interactive') + `<div class="card"><p>Palm Beach, FL puts you in a sun-bleached slice of South Florida: sunset boulevards, causeways, and neighborhoods that never quite sleep. Choose a career, join a department, and build your own story.</p></div>`,
@@ -51,12 +52,27 @@ const pages = {
   media: () => head('Media', 'Screenshots from the game.') + `<div class="grid">${C.media.map(m => `<figure class="card shot"><img loading="lazy" src="${esc(m.src)}" alt="${esc(m.caption)}"><p>${esc(m.caption)}</p></figure>`).join('')}</div>`,
   news: () => head('News & updates', 'Announcements from the team.') + `<div class="stack">${C.announcements.map(ann).join('') || '<p>No posts yet.</p>'}</div>`,
   community: () => head('Community', C.community.blurb) + `<a class="btn pri" href="${esc(C.community.discord)}" rel="noopener">Join the Discord</a> <a class="btn" href="${esc(C.community.roblox)}" rel="noopener">Play on Roblox</a>`,
-  staff: () => head('Staff', 'The people running Palm Beach, FL.') + `<div class="grid">${C.staff.map(s => `<div class="card person">${s.avatar ? `<img src="${esc(s.avatar)}" alt="">` : '<div class="av"></div>'}<div><h3>${esc(s.name || s.discordId)}</h3><p>${esc(s.role)}</p></div></div>`).join('')}</div>`,
+  staff: sub => teamPage(sub),
+  careers: () => head('Careers', 'Help build Palm Beach, FL.') + `<div class="grid">
+<div class="card"><small>Now hiring</small><h3>Developers</h3><p>We're looking for developers to build maps and builds for Palm Beach, FL. Work is paid per project, so you take on what fits your schedule.</p></div>
+<div class="card"><small>Pay</small><div class="price">$20</div><p><b>per map or build.</b> Pay can fluctuate depending on the size, complexity and quality of the work. The amount is agreed with you before you start each project.</p></div>
+<div class="card"><small>How to apply</small><h3>Three steps</h3><p>1. Open a support ticket titled "Developer application".<br>2. Include examples of your work.<br>3. Our team replies in the ticket.</p><div class="row" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><a class="btn pri" href="#support">Apply with a ticket</a><a class="btn" href="${esc(C.community.discord)}" rel="noopener">Join the Discord</a></div></div></div>`,
   legal: (sub = 'privacy') => head('Legal', 'How we handle your data and what the rules are.') + `<div class="tabs">${['privacy', 'terms', 'cookies'].map(k => `<a href="#legal/${k}" class="${k === sub ? 'on' : ''}">${{ privacy: 'Privacy', terms: 'Terms', cookies: 'Cookies' }[k]}</a>`).join('')}</div><div class="legal">${LEGAL[sub] || LEGAL.privacy}</div>`,
 };
 const head = (t, s) => `<div class="page-h"><h1>${t}</h1><p>${esc(s)}</p></div>`;
 const dep = d => `<div class="card"><h3>${esc(d.name)}</h3><p>${esc(d.blurb)}</p></div>`;
 const ann = a => `<article class="card"><small>${esc(a.tag)} · ${esc(a.date)}</small><h3>${esc(a.title)}</h3><p>${esc(a.body)}</p></article>`;
+
+const slug = d => String(d).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+const DEPT_BLURB = { Management: "Summit Interactive's leaders", Developers: 'The people who build maps, builds and systems', Moderation: 'Keeping Palm Beach, FL safe and fair' };
+const tenure = since => { const m = /^(\d{4})-(\d{2})/.exec(since || ''), now = new Date(); if (!m) return ''; const n = (now.getFullYear() - +m[1]) * 12 + now.getMonth() + 1 - +m[2]; if (n < 0) return ''; const y = Math.floor(n / 12), mo = n % 12, pl = (v, u) => `${v} ${u}${v === 1 ? '' : 's'}`; return 'On the team for ' + (y ? pl(y, 'year') + (mo ? ', ' + pl(mo, 'month') : '') : pl(mo || 1, 'month')); };
+const member = s => `<article class="card member"><div class="top">${s.avatar ? `<img src="${esc(s.avatar)}" alt="">` : `<div class="av">${esc((s.name || '?')[0])}</div>`}<div><h3>${esc(s.name || s.discordId)}</h3><b class="role">${esc(s.role)}</b>${tenure(s.since) ? `<span class="ten">${tenure(s.since)}</span>` : ''}</div></div>${s.desc ? `<p>${esc(s.desc)}</p>` : ''}</article>`;
+function teamPage(sub) {
+  const by = {}; C.staff.forEach(m => (by[m.dept || 'Team'] ??= []).push(m)); const ds = Object.keys(by), pick = ds.filter(d => !sub || slug(d) === sub), n = C.staff.length, ppl = k => `${k} ${k === 1 ? 'person' : 'people'}`;
+  return `<div class="page-h"><small class="eyebrow">Summit Interactive</small><h1>Meet the team</h1><p>The people who build, run and look after Palm Beach, FL. ${ppl(n)} across ${ds.length} ${ds.length === 1 ? 'department' : 'departments'}.</p></div>
+<div class="tabs"><a href="#staff" class="${!sub ? 'on' : ''}">All <span>${n}</span></a>${ds.map(d => `<a href="#staff/${slug(d)}" class="${sub === slug(d) ? 'on' : ''}">${esc(d)} <span>${by[d].length}</span></a>`).join('')}</div>
+${pick.map(d => `<section class="dept"><div class="dh"><div><h2>${esc(d)}</h2><p>${esc((C.teamDepts || {})[d] || DEPT_BLURB[d] || '')}</p></div><span>${ppl(by[d].length)}</span></div><div class="grid2">${by[d].map(member).join('')}</div></section>`).join('')}`;
+}
 
 // ----- support + admin -----
 async function support(el) {
@@ -106,13 +122,19 @@ async function route() {
   else v.innerHTML = p === 'home' ? pages.home() : `<div class="wrap">${pages[p](sub)}</div>`;
   scrollTo(0, 0); if (p !== 'home') v.focus({ preventScroll: true });
   reveal(v.querySelector('h1'));
+  if (p === 'home') parallax();
+  if (!reduce && 'IntersectionObserver' in window) { // cards rise into view as you scroll
+    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const t = e.target; t.classList.add('in'); io.unobserve(t); t.addEventListener('transitionend', () => { t.style.transitionDelay = ''; }, { once: true }); } }), { threshold: .12 });
+    v.querySelectorAll('.card,.dept').forEach((el, i) => { el.style.transitionDelay = (i % 3) * 80 + 'ms'; el.classList.add('rv'); io.observe(el); });
+  }
 }
 
 (async () => {
   C = { announcements: [], media: [], departments: [], staff: [], community: { discord: '#', roblox: '#', blurb: '' } }; let bad = false;
   try { C = await api('/content'); } catch { bad = true; }
   try { ME = await api('/me'); } catch { ME = null; }
-  $('#nav').innerHTML = NAV.map(p => `<a href="#${p}" data-p="${p}">${label[p]}</a>`).join('') + (ME?.staff ? '<a href="#admin" data-p="admin">Admin</a>' : '');
+  const link = p => `<a href="#${p}" data-p="${p}">${label[p] || 'Admin'}</a>`;
+  $('#nav').innerHTML = GROUPS.concat(ME?.staff ? [['Staff only', ['admin']]] : []).map(([g, ps]) => `<p class="grp">${g}</p>${ps.map(link).join('')}`).join('');
   $('#who').innerHTML = ME ? `${esc(ME.name)} <button id="lo">Log out</button>` : '<a class="btn" href="/auth/login">Log in</a>';
   if (ME) $('#lo').onclick = async () => { await fetch('/auth/logout', { method: 'POST' }); location.reload(); };
   $('#burger').onclick = () => $('#side').classList.toggle('open');

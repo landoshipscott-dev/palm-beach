@@ -20,7 +20,7 @@ const seed = () => ({
   announcements: [{ title: 'Welcome to Palm Beach, FL', date: '2026-12-03', tag: 'General', body: 'The new website is live. Edit this in the admin dashboard.' }],
   media: [{ src: '/img/g1.png', caption: 'Florida Highway Patrol on a late-night stop' }, { src: '/img/g2.png', caption: 'FHP Durango, state trooper livery' }, { src: '/img/g3.png', caption: 'West Palm Beach Police Explorer' }],
   departments: [{ name: 'Highway Patrol', blurb: 'State troopers covering highways and open roads.' }, { name: 'West Palm Beach Police', blurb: 'City patrol, traffic enforcement and calls for service.' }, { name: 'Fire & Rescue', blurb: 'Fire suppression and medical response.' }, { name: 'Civilians', blurb: 'Live, work and drive around South Florida.' }],
-  staff: [{ name: 'Alex', role: 'Founder', discordId: '1406156834028650498' }],
+  staff: [{ name: 'Alex', role: 'Founder', dept: 'Management', desc: 'Founder of Summit Interactive. Leads the vision, development and community for Palm Beach, FL.', discordId: '1406156834028650498' }],
   community: { discord: 'https://discord.gg/REPLACE_ME', roblox: 'https://www.roblox.com/games/REPLACE_ME', blurb: 'Join the Discord for sessions, applications and announcements.' } });
 const getContent = async () => { try { return JSON.parse(await r('GET', 'content') || 'null') || seed(); } catch (e) { console.error('content fallback:', e.message); return seed(); } };
 
@@ -100,7 +100,7 @@ app.get('/auth/callback', h(async (req, res) => {
   res.redirect('/#support'); }));
 app.post('/auth/logout', (req, res) => { res.clearCookie('pb_session'); res.json({ ok: true }); });
 app.get('/api/me', h(async (req, res) => { const u = session(req); res.json(u ? { id: u.id, name: u.name, avatar: u.avatar, staff: await isStaff(u.id), admin: ADMINS.includes(u.id) } : null); }));
-app.get('/api/content', h(async (req, res) => { const c = await getContent(); for (const s of c.staff) if (s.discordId) Object.assign(s, await discordUser(s.discordId)); res.set('Cache-Control', 'public, s-maxage=30').json(c); }));
+app.get('/api/content', h(async (req, res) => { const c = await getContent(); for (const s of c.staff) if (s.discordId) { const u = await discordUser(s.discordId); s.avatar = u.avatar; s.name = s.name || u.name; } res.set('Cache-Control', 'public, s-maxage=30').json(c); }));
 
 const find = async (req, res) => { const t = await getT(req.params.id.replace(/\W/g, '')); if (!t || (t.userId !== req.user.id && !req.user.staff)) { res.status(404).json({ error: 'Ticket not found' }); return null; } return t; };
 app.get('/api/tickets', auth, h(async (req, res) => {
