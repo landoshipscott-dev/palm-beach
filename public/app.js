@@ -43,7 +43,7 @@ const LEGAL = {
 };
 
 const pages = {
-  home: () => `<section class="hero">${heroScene()}<div><div class="hero-panel"><h1>Live the Florida roleplay life</h1><p>Patrol the highway, answer the call, or just cruise South Florida. Palm Beach, FL is a community-driven roleplay game on Roblox.</p><div class="row"><a class="btn pri" href="${esc(C.community.roblox)}" rel="noopener">Play on Roblox</a><a class="btn" href="#about">About the game</a></div></div></div></section>
+  home: () => `<section class="hero"><div class="stage"><div class="art" aria-hidden="true"><div class="orbwrap"><div class="orb"></div></div><img class="mark" src="/img/logo.png" alt=""><div class="deck"><figure class="shot2"><img src="/img/g1.png" alt=""><figcaption>Highway Patrol</figcaption></figure><figure class="shot2"><img src="/img/g2.png" alt=""><figcaption>State Trooper</figcaption></figure><figure class="shot2"><img src="/img/g3.png" alt=""><figcaption>West Palm Beach PD</figcaption></figure></div><svg class="leaf" viewBox="0 0 120 120"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff2d7a"/><stop offset="1" stop-color="#ffb84d"/></linearGradient></defs><path d="M10 100C20 40 70 8 112 12C96 40 70 86 10 100Z" fill="url(#lg)"/><path d="M10 100C46 66 78 40 112 12" stroke="#0b0710aa" stroke-width="3" fill="none"/></svg></div><div class="copy"><small>Summit Interactive presents</small><h1>Live the Florida roleplay life</h1><p>Patrol the highway, answer the call, or just cruise South Florida. Palm Beach, FL is a community-driven roleplay game on Roblox.</p><div class="row"><a class="btn pri" href="${esc(C.community.roblox)}" rel="noopener">Play on Roblox</a><a class="btn" href="#about">About the game</a></div></div></div></section>
 <div class="wrap"><div class="page-h"><h1>Departments</h1></div><div class="grid">${C.departments.slice(0, 4).map(dep).join('')}</div></div>
 <div class="wrap"><div class="page-h"><h1>Latest</h1></div><div class="stack">${C.announcements.slice(0, 2).map(ann).join('')}</div></div>`,
   about: () => head('About', 'A game by Summit Interactive') + `<div class="card"><p>Palm Beach, FL puts you in a sun-bleached slice of South Florida: sunset boulevards, causeways, and neighborhoods that never quite sleep. Choose a career, join a department, and build your own story.</p></div>`,
@@ -105,7 +105,7 @@ async function route() {
   if (p === 'support') await support(v); else if (p === 'admin') await admin(v);
   else v.innerHTML = p === 'home' ? pages.home() : `<div class="wrap">${pages[p](sub)}</div>`;
   scrollTo(0, 0); if (p !== 'home') v.focus({ preventScroll: true });
-  reveal(v.querySelector('h1')); if (p === 'home') parallax();
+  reveal(v.querySelector('h1'));
 }
 
 (async () => {

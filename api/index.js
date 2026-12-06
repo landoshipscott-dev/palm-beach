@@ -4,7 +4,7 @@ import cookieParser from 'cookie-parser';
 import crypto from 'node:crypto';
 
 const E = process.env;
-const BASE = (process.env.BASE_URL || '').trim().replace(/\/+$/, '').replace(/^(?!https?:\/\/)(.+)/, 'https://$1');
+const BASE = (() => { const raw = (process.env.BASE_URL || '').trim(); if (!raw) return ''; try { return new URL(/^https?:\/\//.test(raw) ? raw : 'https://' + raw).origin; } catch { return raw.replace(/[#?\/].*$/, ''); } })(); // origin only: strips any path, #hash or trailing slash
 const page = (res, code, msg) => res.status(code).type('html').send(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><body style="font:16px system-ui;background:#06090c;color:#eaf1ee;display:grid;place-items:center;min-height:100vh;margin:0"><div style="max-width:460px;padding:24px"><h2>Login problem</h2><p>${msg}</p><p><a style="color:#2ecc8f" href="/#support">Back to the site</a></p></div>`);
 const RU = E.KV_REST_API_URL || E.UPSTASH_REDIS_REST_URL, RT = E.KV_REST_API_TOKEN || E.UPSTASH_REDIS_REST_TOKEN;
 const MISSING = ['DISCORD_BOT_TOKEN', 'DISCORD_CLIENT_ID', 'DISCORD_CLIENT_SECRET', 'GUILD_ID', 'TICKET_CHANNEL_ID', 'STAFF_ROLE_ID', 'BASE_URL', 'SESSION_SECRET'].filter(k => !E[k]).concat(RU && RT ? [] : ['KV_REST_API_URL/TOKEN']);
@@ -68,7 +68,7 @@ async function ingest(t) {
 const app = express();
 app.set('trust proxy', 1);
 const h = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(e => { console.error(e.message); req.path.startsWith('/auth/') ? page(res, 500, 'Something went wrong signing you in. Please try again.') : res.status(500).json({ error: 'Server error. Please try again.' }); });
-app.get('/api/health', (req, res) => res.json({ loginMissing: AUTH_MISSING, ticketsMissing: MISSING, redirectUriToAddInDiscord: BASE + '/auth/callback' }));
+app.get('/api/health', (req, res) => res.json({ loginMissing: AUTH_MISSING, ticketsMissing: MISSING, redirectUriToAddInDiscord: BASE + '/auth/callback', baseUrlAsSetInVercel: E.BASE_URL || null }));
 app.use((req, res, next) => { const au = req.path.startsWith('/auth/'), miss = au ? AUTH_MISSING : MISSING;
   if (!miss.length || ['/api/content', '/api/me', '/api/health'].includes(req.path)) return next(); console.error('Missing env: ' + miss.join(', '));
   return au ? page(res, 500, 'Login is not set up yet. Missing settings in Vercel: ' + miss.join(', ') + '.') : res.status(500).json({ error: 'Server not configured' }); });
