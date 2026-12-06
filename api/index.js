@@ -19,10 +19,12 @@ const r = async (...c) => (await rp([c]))[0];
 const seed = () => ({
   announcements: [{ title: 'Welcome to Palm Beach, FL', date: '2026-12-03', tag: 'General', body: 'The new website is live. Edit this in the admin dashboard.' }],
   media: [{ src: '/img/g1.png', caption: 'Florida Highway Patrol on a late-night stop' }, { src: '/img/g2.png', caption: 'FHP Durango, state trooper livery' }, { src: '/img/g3.png', caption: 'West Palm Beach Police Explorer' }],
-  departments: [{ name: 'Highway Patrol', blurb: 'State troopers covering highways and open roads.' }, { name: 'West Palm Beach Police', blurb: 'City patrol, traffic enforcement and calls for service.' }, { name: 'Fire & Rescue', blurb: 'Fire suppression and medical response.' }, { name: 'Civilians', blurb: 'Live, work and drive around South Florida.' }],
+  departments: [{ name: 'Highway Patrol', blurb: 'State troopers covering highways and open roads.' }, { name: 'West Palm Beach Police', blurb: 'City patrol, traffic enforcement and calls for service.' }, { name: "Sheriff's Office", blurb: 'County patrol, warrants and court security.' }, { name: 'Civilians', blurb: 'Live, work and drive around South Florida.' }],
   staff: [{ name: 'Alex', role: 'Founder', dept: 'Management', desc: 'Founder of Summit Interactive. Leads the vision, development and community for Palm Beach, FL.', discordId: '1406156834028650498' }],
+  games: [{ slug: 'palm-beach-fl', name: 'Palm Beach, FL', tags: ['Roblox', 'Roleplay'], cover: '/img/g1.png', blurb: 'Patrol the highway, answer the call, or just cruise South Florida in a community-driven roleplay game.', long: 'Palm Beach, FL puts you in a sun-bleached slice of South Florida: sunset boulevards, causeways and neighborhoods that never quite sleep. Choose a career, join a department and build your own story.', images: ['/img/g1.png', '/img/g2.png', '/img/g3.png'], play: 'https://www.roblox.com/games/REPLACE_ME' }],
+  membership: { name: 'Supporter', price: '$15', period: 'month', buyUrl: 'https://cash.app/$nathan99109', desc: 'Includes the FBI team and a lot more features.', perks: ['Access to the FBI team', 'Supporter role in the Discord server', 'Help fund new maps and updates', 'Early look at announcements', 'And a lot more features'] },
   community: { discord: 'https://discord.gg/REPLACE_ME', roblox: 'https://www.roblox.com/games/REPLACE_ME', blurb: 'Join the Discord for sessions, applications and announcements.' } });
-const getContent = async () => { try { return JSON.parse(await r('GET', 'content') || 'null') || seed(); } catch (e) { console.error('content fallback:', e.message); return seed(); } };
+const getContent = async () => { try { return { ...seed(), ...(JSON.parse(await r('GET', 'content') || 'null') || {}) }; } catch (e) { console.error('content fallback:', e.message); return seed(); } };
 
 // ---------- Discord REST (no gateway; bot token stays server-side) ----------
 const D = async (method, path, body) => {
@@ -42,7 +44,7 @@ const putT = t => r('SET', 't:' + t.id, JSON.stringify(t));
 const patch = async (id, o) => { const t = await getT(id); Object.assign(t, o); await putT(t); return t; };
 const addMsg = (t, from, author, text) => { const ts = Date.now(); return rp([['RPUSH', 'm:' + t.id, JSON.stringify({ from, author, text, ts })], ['ZADD', 'tix', ts, t.id], ['ZADD', 'u:' + t.userId, ts, t.id]]); };
 const msgs = async id => (await r('LRANGE', 'm:' + id, 0, -1)).map(JSON.parse);
-const view = (t, messages) => ({ id: t.id, subject: t.subject, status: t.status, escalated: t.escalated, userName: t.userName, messages });
+const view = (t, messages, staff) => ({ id: t.id, subject: t.subject, status: t.status, kind: t.kind || null, userName: t.userName, messages, ...(staff ? { discordError: t.discordError || null } : {}) });
 
 async function setStatus(t, status, by) {
   await patch(t.id, { status }); await addMsg(t, 'system', 'System', `Ticket ${status === 'closed' ? 'closed' : 'reopened'} by ${by}.`);
@@ -105,19 +107,25 @@ app.get('/api/content', h(async (req, res) => { const c = await getContent(); fo
 const find = async (req, res) => { const t = await getT(req.params.id.replace(/\W/g, '')); if (!t || (t.userId !== req.user.id && !req.user.staff)) { res.status(404).json({ error: 'Ticket not found' }); return null; } return t; };
 app.get('/api/tickets', auth, h(async (req, res) => {
   const ids = await r('ZREVRANGE', req.query.all && req.user.staff ? 'tix' : 'u:' + req.user.id, 0, 49); if (!ids.length) return res.json([]);
-  res.json((await r('MGET', ...ids.map(i => 't:' + i))).map(JSON.parse).filter(Boolean).map(t => view(t, []))); }));
-app.get('/api/tickets/:id', auth, h(async (req, res) => { let t = await find(req, res); if (!t) return; await ingest(t); t = await getT(t.id); res.json(view(t, await msgs(t.id))); }));
+  res.json((await r('MGET', ...ids.map(i => 't:' + i))).map(JSON.parse).filter(Boolean).map(t => view(t, [], req.user.staff))); }));
+app.get('/api/tickets/:id', auth, h(async (req, res) => { let t = await find(req, res); if (!t) return; await ingest(t); t = await getT(t.id); res.json(view(t, await msgs(t.id), req.user.staff)); }));
 app.post('/api/tickets', auth, h(async (req, res) => {
-  const subject = String(req.body.subject || '').trim().slice(0, 80), text = String(req.body.message || '').trim().slice(0, 2000);
+  const subject = String(req.body.subject || '').trim().slice(0, 80), text = String(req.body.message || '').trim().slice(0, req.body.kind === 'application' ? 3800 : 2000), isApp = req.body.kind === 'application';
   if (!subject || !text) return res.status(400).json({ error: 'Add a subject and a message' });
   const mine = (await r('MGET', ...(await r('ZREVRANGE', 'u:' + req.user.id, 0, 49)).concat('x').map(i => 't:' + i))).map(JSON.parse).filter(x => x && x.status === 'open');
   if (mine.length >= 3) return res.status(429).json({ error: 'You already have 3 open tickets. Close one first.' });
-  const t = { id: crypto.randomBytes(4).toString('hex'), userId: req.user.id, userName: req.user.name, subject, status: 'open', escalated: false };
+  const t = { id: crypto.randomBytes(4).toString('hex'), userId: req.user.id, userName: req.user.name, subject, status: 'open', escalated: false, kind: isApp ? 'application' : undefined };
   await putT(t); await addMsg(t, 'user', req.user.name, text);
-  try { const th = await D('POST', `/channels/${E.TICKET_CHANNEL_ID}/threads`, { name: `ticket-${t.id}-${req.user.name}`.slice(0, 90), auto_archive_duration: 10080, type: 11 });
-    t.threadId = th.id; await putT(t);
-    await D('POST', `/channels/${th.id}/messages`, { content: `<@&${E.STAFF_ROLE_ID}> New ticket`, embeds: [{ color: 0x2ecc8f, title: clean(subject).slice(0, 250), description: clean(text), fields: [{ name: 'User', value: `${clean(req.user.name)} (${req.user.id})` }, { name: 'Handling', value: 'Reply in this thread. Use !close or !reopen to manage it.' }] }], allowed_mentions: { roles: [E.STAFF_ROLE_ID] } });
-  } catch (e) { console.error('ticket->discord failed', e.message); await addMsg(t, 'system', 'System', 'Staff could not be notified on Discord yet. Your ticket is saved and the team can see it in the dashboard.').catch(() => {}); }
+  const note = { content: `<@&${E.STAFF_ROLE_ID}> New ${isApp ? 'application' : 'ticket'}`, embeds: [{ color: 0xff2d7a, title: clean(subject).slice(0, 250), description: clean(text), fields: [{ name: 'User', value: `${clean(req.user.name)} (${req.user.id})` }, { name: 'Handling', value: 'Reply in this thread. Use !close or !reopen to manage it.' }] }], allowed_mentions: { roles: [E.STAFF_ROLE_ID] } };
+  const tname = `ticket-${t.id}-${req.user.name}`.slice(0, 90);
+  try { // text channel -> public thread; forum channel -> forum post; thread failure -> plain channel message
+    const ch = await D('GET', '/channels/' + E.TICKET_CHANNEL_ID);
+    if (ch.type === 15) { t.threadId = (await D('POST', `/channels/${E.TICKET_CHANNEL_ID}/threads`, { name: tname, auto_archive_duration: 10080, message: note })).id; }
+    else { try { t.threadId = (await D('POST', `/channels/${E.TICKET_CHANNEL_ID}/threads`, { name: tname, auto_archive_duration: 10080, type: 11 })).id; await D('POST', `/channels/${t.threadId}/messages`, note); }
+      catch (e) { await D('POST', `/channels/${E.TICKET_CHANNEL_ID}/messages`, note); t.discordError = 'Thread not created (' + e.message.slice(0, 140) + '). Posted in the channel instead; reply from the dashboard.'; } }
+    await putT(t);
+    if (t.threadId) for (let i = 1800; i < text.length; i += 1800) await say(t.threadId, text.slice(i, i + 1800));
+  } catch (e) { console.error('ticket->discord failed', e.message); t.discordError = e.message.slice(0, 200); await putT(t); await addMsg(t, 'system', 'System', 'Staff could not be notified on Discord yet. Your ticket is saved and the team can see it in the dashboard.').catch(() => {}); }
   res.json(view(await getT(t.id), await msgs(t.id))); }));
 app.post('/api/tickets/:id/messages', auth, h(async (req, res) => {
   const t = await find(req, res); if (!t) return; const text = String(req.body.text || '').trim().slice(0, 2000);
@@ -135,5 +143,37 @@ app.post('/api/tickets/:id/status', auth, h(async (req, res) => {
 app.put('/api/admin/content', auth, h(async (req, res) => { if (!req.user.admin) return res.status(403).json({ error: 'Admins only' });
   const c = req.body; if (!c || !['announcements', 'media', 'departments', 'staff'].every(k => Array.isArray(c[k])) || typeof c.community !== 'object') return res.status(400).json({ error: 'Invalid content shape' });
   await r('SET', 'content', JSON.stringify(c)); res.json({ ok: true }); }));
+
+app.post('/api/admin/discord-check', auth, h(async (req, res) => { if (!req.user.staff) return res.status(403).json({ error: 'Staff only' });
+  try { const ch = await D('GET', '/channels/' + E.TICKET_CHANNEL_ID); if (ch.type !== 15) await say(E.TICKET_CHANNEL_ID, 'Connection test from the Palm Beach website. You can delete this message.'); res.json({ ok: true, channel: ch.name, type: ch.type === 15 ? 'forum' : 'text' }); }
+  catch (e) { res.json({ ok: false, error: e.message.slice(0, 300) }); } }));
+
+// ---------- memberships: manual CashApp payments, Discord DMs the buyer their due date ----------
+const addMonth = ts => { const d = new Date(ts), day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate())); return d.getTime(); };
+const dmUser = async (id, content) => { const ch = await D('POST', '/users/@me/channels', { recipient_id: id }); await D('POST', `/channels/${ch.id}/messages`, { content: content.slice(0, 1900), allowed_mentions: { parse: [] } }); };
+const payLine = (due, c) => { const u = Math.floor(due / 1000), tag = String(c.buyUrl || '').split('/').pop(); return `Your next ${c.name || 'Supporter'} payment is due <t:${u}:F> (<t:${u}:R>). Payments are not automatic, so please send ${c.price || '$15'} on CashApp${tag ? ' (' + tag + ')' : ''} by then to keep your membership.`; };
+const getMem = async id => JSON.parse(await r('GET', 'mem:' + id) || 'null');
+app.post('/api/membership/claim', auth, h(async (req, res) => {
+  const id = req.user.id, now = Date.now(); let m = await getMem(id);
+  if (m && ['pending', 'active'].includes(m.status) && m.dueAt - now > 5 * 864e5) return res.json({ already: true, dueAt: m.dueAt, status: m.status });
+  m = { userId: id, name: req.user.name, status: 'pending', claimedAt: now, dueAt: addMonth(m && m.dueAt > now ? m.dueAt : now), r3: false, rd: false };
+  await rp([['SET', 'mem:' + id, JSON.stringify(m)], ['ZADD', 'mem', m.dueAt, id]]);
+  const c = (await getContent()).membership || {}; let dmSent = true;
+  try { await dmUser(id, `Hi ${req.user.name}! Thanks for supporting Palm Beach, FL. A staff member will confirm your payment shortly.\n` + payLine(m.dueAt, c)); } catch (e) { dmSent = false; console.error('membership DM failed', e.message); }
+  res.json({ ok: true, dueAt: m.dueAt, dmSent }); }));
+app.get('/api/admin/memberships', auth, h(async (req, res) => { if (!req.user.staff) return res.status(403).json({ error: 'Staff only' });
+  const ids = await r('ZRANGE', 'mem', 0, -1); res.json(ids.length ? (await r('MGET', ...ids.map(i => 'mem:' + i))).map(JSON.parse).filter(Boolean) : []); }));
+app.post('/api/admin/memberships/:id', auth, h(async (req, res) => { if (!req.user.staff) return res.status(403).json({ error: 'Staff only' });
+  const id = req.params.id.replace(/\W/g, ''), m = await getMem(id), st = req.body.status; if (!m) return res.status(404).json({ error: 'Not found' }); if (!['active', 'lapsed'].includes(st)) return res.status(400).json({ error: 'Bad status' });
+  m.status = st; if (st === 'active') { m.r3 = false; m.rd = false; } await r('SET', 'mem:' + id, JSON.stringify(m));
+  if (st === 'active') dmUser(id, 'Your Supporter payment was confirmed. Thank you!\n' + payLine(m.dueAt, (await getContent()).membership || {})).catch(() => {});
+  res.json(m); }));
+app.get('/api/cron/reminders', h(async (req, res) => { // called daily by Vercel Cron
+  if (!E.CRON_SECRET || req.get('authorization') !== 'Bearer ' + E.CRON_SECRET) return res.status(401).json({ error: 'Unauthorized' });
+  const now = Date.now(), c = (await getContent()).membership || {}; let sent = 0;
+  for (const id of await r('ZRANGEBYSCORE', 'mem', '-inf', now + 3 * 864e5)) { const m = await getMem(id); if (!m || !['pending', 'active'].includes(m.status)) continue;
+    const due = m.dueAt <= now; if (due ? m.rd : m.r3) continue;
+    try { await dmUser(id, (due ? 'Your Supporter payment is due today. ' : 'Friendly reminder: your Supporter payment is coming up. ') + payLine(m.dueAt, c)); m[due ? 'rd' : 'r3'] = true; await r('SET', 'mem:' + id, JSON.stringify(m)); sent++; } catch (e) { console.error('reminder failed', e.message); } }
+  res.json({ sent }); }));
 
 export default app;

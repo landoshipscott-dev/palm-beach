@@ -26,3 +26,6 @@ Check https://YOUR-SITE/api/health to see what is still missing.
 
 ## Before launch
 Fill every [bracket] in the legal text (search `[` in public/app.js) and have an attorney review it.
+
+## Membership reminders
+Add CRON_SECRET in Vercel (any long random string). Vercel then runs /api/cron/reminders once a day and the bot DMs Supporters 3 days before and on the day their manual CashApp payment is due. Staff confirm payments in Admin, then Supporters.
